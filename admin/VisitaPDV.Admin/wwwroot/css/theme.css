@@ -117,6 +117,16 @@ body {
     transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
+.form-select {
+    padding-right: 2.25rem;
+}
+
+.form-select.form-select-sm {
+    min-height: 36px;
+    padding: 0.35rem 2.25rem 0.35rem 0.75rem;
+    font-size: 0.875rem;
+}
+
 .form-control::placeholder {
     color: var(--color-text-muted);
     opacity: 1;

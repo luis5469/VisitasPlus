@@ -134,10 +134,19 @@
                 }
             </div>
 
-            <!-- Filtros: Estado y Rango de Fechas -->
+            <!-- Filtros: Visitador, Estado y Rango de Fechas -->
             <div class="d-flex flex-wrap align-items-center gap-2">
+                <!-- Filtro por Visitador -->
+                <select class="form-select form-select-sm" style="width: auto; min-width: 195px; max-width: 250px; border-color: var(--color-border);" @bind="_filterVisitadorId" aria-label="Filtrar por visitador">
+                    <option value="">Todos los visitadores</option>
+                    @foreach (var visitador in VisitadoresFiltro)
+                    {
+                        <option value="@visitador.Id">@visitador.Nombre</option>
+                    }
+                </select>
+
                 <!-- Filtro por Estado -->
-                <select class="form-select form-select-sm" style="width: 140px; border-color: var(--color-border);" @bind="_filterEstado" aria-label="Filtrar por estado">
+                <select class="form-select form-select-sm" style="width: auto; min-width: 165px; border-color: var(--color-border);" @bind="_filterEstado" aria-label="Filtrar por estado">
                     <option value="">Todos los estados</option>
                     <option value="Programada">Programada</option>
                     <option value="Completada">Completada</option>
@@ -433,6 +442,7 @@
     private AsignacionForm _form = new();
     private DateTime? _desde = DateTime.Today;
     private DateTime? _hasta = DateTime.Today.AddDays(7);
+    private string _filterVisitadorId = string.Empty;
     private string _filterEstado = string.Empty;
     private string? _conflictNotice;
 
@@ -458,11 +468,44 @@
         .Where(f => f.Activo)
         .OrderBy(f => f.Nombre);
 
+    private IEnumerable<(string Id, string Nombre)> VisitadoresFiltro
+    {
+        get
+        {
+            var mapa = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var u in _usuarios.Where(u => u.Activo))
+            {
+                var nombre = $"{u.Nombre} {u.Apellido}".Trim();
+                mapa[u.Id] = string.IsNullOrWhiteSpace(nombre) ? u.Username : nombre;
+            }
+
+            if (_asignaciones is not null)
+            {
+                foreach (var a in _asignaciones)
+                {
+                    if (!string.IsNullOrWhiteSpace(a.UsuarioId) && !mapa.ContainsKey(a.UsuarioId))
+                    {
+                        mapa[a.UsuarioId] = string.IsNullOrWhiteSpace(a.NombreUsuario) ? a.UsuarioId : a.NombreUsuario;
+                    }
+                }
+            }
+
+            return mapa
+                .Select(kv => (Id: kv.Key, Nombre: kv.Value))
+                .OrderBy(v => v.Nombre, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
     private IEnumerable<AsignacionFarmaciaModel> FilteredAsignaciones
     {
         get
         {
             var items = _asignaciones ?? Enumerable.Empty<AsignacionFarmaciaModel>();
+            if (!string.IsNullOrEmpty(_filterVisitadorId))
+            {
+                items = items.Where(a => string.Equals(a.UsuarioId, _filterVisitadorId, StringComparison.OrdinalIgnoreCase));
+            }
             if (!string.IsNullOrEmpty(_filterEstado))
             {
                 if (_filterEstado == "Completada")
@@ -630,6 +673,7 @@
 
     private async Task ResetFiltros()
     {
+        _filterVisitadorId = string.Empty;
         _filterEstado = string.Empty;
         _desde = DateTime.Today;
         _hasta = DateTime.Today.AddDays(7);
