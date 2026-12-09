@@ -266,6 +266,13 @@
                 </div>
 
                 <div class="modal-body p-4">
+                    @if (!string.IsNullOrWhiteSpace(_modalError))
+                    {
+                        <div class="alert alert-danger d-flex align-items-center gap-2 py-2 small mb-3" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                            <div>@_modalError</div>
+                        </div>
+                    }
                     <EditForm Model="_form" OnValidSubmit="SaveAsync">
                         <DataAnnotationsValidator />
                         <ValidationSummary class="alert alert-danger py-2 small mb-3" />
@@ -422,6 +429,7 @@
     private bool _showModal = false;
     private FarmaciaModel? _toggleConfirmFarmacia;
     private string? _error;
+    private string? _modalError;
     private string? _message;
 
     private IEnumerable<string> CiudadesDisponibles =>
@@ -490,22 +498,27 @@
     private async Task OpenCreateModal()
     {
         _editingId = null;
+        _modalError = null;
         _form = new FarmaciaForm();
         _showModal = true;
+        StateHasChanged();
         await Task.Delay(150);
         await InitializeOrUpdateMap();
     }
 
-    private async Task CloseModal()
+    private Task CloseModal()
     {
         _showModal = false;
         _editingId = null;
+        _modalError = null;
         _form = new FarmaciaForm();
+        return Task.CompletedTask;
     }
 
     private async Task EditFarmacia(FarmaciaModel farmacia)
     {
         _editingId = farmacia.Id;
+        _modalError = null;
         _form = new FarmaciaForm
         {
             Codigo = farmacia.Codigo,
@@ -520,63 +533,92 @@
             GeofenceMetros = farmacia.GeofenceMetros,
         };
         _showModal = true;
+        StateHasChanged();
         await Task.Delay(150);
         await InitializeOrUpdateMap();
     }
 
     private async Task InitializeOrUpdateMap()
     {
-        _selfReference = DotNetObjectReference.Create(this);
-        await Js.InvokeVoidAsync("farmaciaMap.init", _selfReference, _form.Latitud, _form.Longitud, _form.GeofenceMetros);
-        await Js.InvokeVoidAsync("farmaciaMap.invalidateSize");
+        try
+        {
+            _selfReference?.Dispose();
+            _selfReference = DotNetObjectReference.Create(this);
+            await Js.InvokeVoidAsync("farmaciaMap.init", _selfReference, _form.Latitud, _form.Longitud, _form.GeofenceMetros);
+            await Js.InvokeVoidAsync("farmaciaMap.invalidateSize");
+        }
+        catch
+        {
+            // Evitar que un fallo de inicialización del mapa bloquee el formulario
+        }
     }
 
     private async Task SaveAsync()
     {
         _saving = true;
         _error = null;
+        _modalError = null;
 
-        var payload = new UpsertFarmaciaModel(
-            _form.Codigo,
-            _form.Nombre,
-            _form.Direccion,
-            _form.Ciudad,
-            _form.Zona,
-            _form.Responsable,
-            _form.Telefono,
-            _form.Latitud,
-            _form.Longitud,
-            _form.GeofenceMetros);
-
-        if (!string.IsNullOrEmpty(_editingId))
+        try
         {
-            var result = await Api.UpdateFarmaciaAsync(_editingId, payload);
-            _error = result.ErrorMessage;
-            if (result.Success)
+            var payload = new UpsertFarmaciaModel(
+                _form.Codigo,
+                _form.Nombre,
+                _form.Direccion,
+                _form.Ciudad,
+                _form.Zona,
+                _form.Responsable,
+                _form.Telefono,
+                _form.Latitud,
+                _form.Longitud,
+                _form.GeofenceMetros);
+
+            if (!string.IsNullOrEmpty(_editingId))
             {
-                _message = "Punto de venta actualizado con éxito.";
-                _showModal = false;
-                await LoadFarmaciasAsync();
+                var result = await Api.UpdateFarmaciaAsync(_editingId, payload);
+                if (result.Success)
+                {
+                    _message = "Punto de venta actualizado con éxito.";
+                    _showModal = false;
+                    await LoadFarmaciasAsync();
+                }
+                else
+                {
+                    _modalError = result.ErrorMessage ?? "No se pudo actualizar el punto de venta.";
+                }
+            }
+            else
+            {
+                var result = await Api.CreateFarmaciaAsync(payload);
+                if (result.Success)
+                {
+                    _message = "Punto de venta creado con éxito.";
+                    _showModal = false;
+                    await LoadFarmaciasAsync();
+                }
+                else
+                {
+                    _modalError = result.ErrorMessage ?? "No se pudo crear el punto de venta.";
+                }
             }
         }
-        else
+        catch (Exception ex)
         {
-            var result = await Api.CreateFarmaciaAsync(payload);
-            _error = result.ErrorMessage;
-            if (result.Success)
-            {
-                _message = "Punto de venta creado con éxito.";
-                _showModal = false;
-                await LoadFarmaciasAsync();
-            }
+            _modalError = $"Ocurrió un error al guardar: {ex.Message}";
         }
-
-        _saving = false;
+        finally
+        {
+            _saving = false;
+        }
     }
 
     private async Task UpdateMapAsync()
     {
-        await Js.InvokeVoidAsync("farmaciaMap.update", _form.Latitud, _form.Longitud, _form.GeofenceMetros);
+        try
+        {
+            await Js.InvokeVoidAsync("farmaciaMap.update", _form.Latitud, _form.Longitud, _form.GeofenceMetros);
+        }
+        catch { }
     }
 
     private async Task OnManualCoordsOrGeofenceChanged()
@@ -588,13 +630,21 @@
     {
         if (!string.IsNullOrWhiteSpace(_searchAddress))
         {
-            await Js.InvokeVoidAsync("farmaciaMap.searchAddress", _searchAddress);
+            try
+            {
+                await Js.InvokeVoidAsync("farmaciaMap.searchAddress", _searchAddress);
+            }
+            catch { }
         }
     }
 
     private async Task GetMyLocationAsync()
     {
-        await Js.InvokeVoidAsync("farmaciaMap.getCurrentLocation");
+        try
+        {
+            await Js.InvokeVoidAsync("farmaciaMap.getCurrentLocation");
+        }
+        catch { }
     }
 
     private async Task HandleSearchKeyUp(KeyboardEventArgs e)

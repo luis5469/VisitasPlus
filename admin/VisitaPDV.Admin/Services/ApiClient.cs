@@ -59,7 +59,11 @@ public sealed class ApiClient(HttpClient http, ILocalStorageService storage)
     {
         try
         {
-            var wrapper = await response.Content.ReadFromJsonAsync<ApiResponse<object>>(JsonOpts);
+            var raw = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(raw))
+                return null;
+
+            var wrapper = JsonSerializer.Deserialize<ApiResponse<object>>(raw, JsonOpts);
             if (wrapper is null)
                 return null;
 
@@ -69,10 +73,55 @@ public sealed class ApiClient(HttpClient http, ILocalStorageService storage)
             var errors = wrapper.Errors?.Where(static error => !string.IsNullOrWhiteSpace(error)).ToArray();
             return errors is { Length: > 0 } ? string.Join(" ", errors) : null;
         }
-        catch (JsonException)
+        catch
         {
             return null;
         }
+    }
+
+    private async Task<bool> TryRefreshTokenAsync()
+    {
+        try
+        {
+            var accessToken = await storage.GetItemAsync<string>("access_token");
+            var refreshToken = await storage.GetItemAsync<string>("refresh_token");
+            if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(refreshToken))
+                return false;
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+            var json = JsonSerializer.Serialize(new { accessToken, refreshToken }, JsonOpts);
+            req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+
+            var resp = await http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode)
+                return false;
+
+            var wrapper = await resp.Content.ReadFromJsonAsync<ApiResponse<LoginResponse>>(JsonOpts);
+            if (wrapper?.Data is null)
+                return false;
+
+            await storage.SetItemAsync("access_token", wrapper.Data.AccessToken);
+            await storage.SetItemAsync("refresh_token", wrapper.Data.RefreshToken);
+            await storage.SetItemAsync("login_response", wrapper.Data);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string BuildStatusError(HttpResponseMessage resp, string? apiError, string url)
+    {
+        if (!string.IsNullOrWhiteSpace(apiError))
+            return apiError;
+
+        return resp.StatusCode switch
+        {
+            System.Net.HttpStatusCode.Unauthorized => "Tu sesión ha expirado. Por favor, cierra sesión e inicia sesión nuevamente.",
+            System.Net.HttpStatusCode.Forbidden => "No tienes permisos suficientes para realizar esta acción.",
+            _ => $"La API respondió {(int)resp.StatusCode} al procesar {url}."
+        };
     }
 
     public async Task LogoutAsync()
@@ -108,10 +157,16 @@ public sealed class ApiClient(HttpClient http, ILocalStorageService storage)
         {
             await SetAuthHeaderAsync();
             var resp = await http.GetAsync(url);
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && await TryRefreshTokenAsync())
+            {
+                await SetAuthHeaderAsync();
+                resp = await http.GetAsync(url);
+            }
+
             if (!resp.IsSuccessStatusCode)
             {
                 var apiError = await TryReadApiErrorAsync(resp);
-                return ApiRequestResult<T>.Fail(apiError ?? $"La API respondió {(int)resp.StatusCode} al consultar {url}.");
+                return ApiRequestResult<T>.Fail(BuildStatusError(resp, apiError, url));
             }
 
             var wrapper = await resp.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOpts);
@@ -132,29 +187,52 @@ public sealed class ApiClient(HttpClient http, ILocalStorageService storage)
         {
             return ApiRequestResult<T>.Fail($"No se pudo interpretar la respuesta de {url}.");
         }
+        catch (Exception ex)
+        {
+            return ApiRequestResult<T>.Fail($"Error inesperado al consultar {url}: {ex.Message}");
+        }
     }
 
     private async Task<T?> GetAsync<T>(string url) where T : class
         => (await GetAsyncResult<T>(url)).Data;
 
+    private async Task<HttpResponseMessage> SendWithRefreshAsync(HttpMethod method, string url, object? body)
+    {
+        HttpRequestMessage BuildRequest()
+        {
+            var req = new HttpRequestMessage(method, url);
+            if (body is not null)
+            {
+                var json = JsonSerializer.Serialize(body, JsonOpts);
+                req.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            }
+            return req;
+        }
+
+        await SetAuthHeaderAsync();
+        using var request = BuildRequest();
+        var resp = await http.SendAsync(request);
+
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized && await TryRefreshTokenAsync())
+        {
+            resp.Dispose();
+            await SetAuthHeaderAsync();
+            using var retryRequest = BuildRequest();
+            resp = await http.SendAsync(retryRequest);
+        }
+
+        return resp;
+    }
+
     private async Task<ApiRequestResult<bool>> SendAsyncResult(HttpMethod method, string url, object? body = null)
     {
         try
         {
-            await SetAuthHeaderAsync();
-
-            using var request = new HttpRequestMessage(method, url);
-            if (body is not null)
-            {
-                var json = JsonSerializer.Serialize(body, JsonOpts);
-                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
-            }
-
-            var resp = await http.SendAsync(request);
+            using var resp = await SendWithRefreshAsync(method, url, body);
             if (!resp.IsSuccessStatusCode)
             {
                 var apiError = await TryReadApiErrorAsync(resp);
-                return ApiRequestResult<bool>.Fail(apiError ?? $"La API respondió {(int)resp.StatusCode} al procesar {url}.");
+                return ApiRequestResult<bool>.Fail(BuildStatusError(resp, apiError, url));
             }
 
             return ApiRequestResult<bool>.Ok(true);
@@ -167,26 +245,21 @@ public sealed class ApiClient(HttpClient http, ILocalStorageService storage)
         {
             return ApiRequestResult<bool>.Fail("La API tardó demasiado en responder.");
         }
+        catch (Exception ex)
+        {
+            return ApiRequestResult<bool>.Fail($"Error inesperado al procesar {url}: {ex.Message}");
+        }
     }
 
     private async Task<ApiRequestResult<T>> SendAsyncResult<T>(HttpMethod method, string url, object? body = null) where T : class
     {
         try
         {
-            await SetAuthHeaderAsync();
-
-            using var request = new HttpRequestMessage(method, url);
-            if (body is not null)
-            {
-                var json = JsonSerializer.Serialize(body, JsonOpts);
-                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
-            }
-
-            var resp = await http.SendAsync(request);
+            using var resp = await SendWithRefreshAsync(method, url, body);
             if (!resp.IsSuccessStatusCode)
             {
                 var apiError = await TryReadApiErrorAsync(resp);
-                return ApiRequestResult<T>.Fail(apiError ?? $"La API respondió {(int)resp.StatusCode} al procesar {url}.");
+                return ApiRequestResult<T>.Fail(BuildStatusError(resp, apiError, url));
             }
 
             var wrapper = await resp.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOpts);
@@ -206,6 +279,10 @@ public sealed class ApiClient(HttpClient http, ILocalStorageService storage)
         catch (JsonException)
         {
             return ApiRequestResult<T>.Fail($"No se pudo interpretar la respuesta de {url}.");
+        }
+        catch (Exception ex)
+        {
+            return ApiRequestResult<T>.Fail($"Error inesperado al procesar {url}: {ex.Message}");
         }
     }
 
