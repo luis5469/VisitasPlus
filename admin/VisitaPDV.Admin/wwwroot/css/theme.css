@@ -190,3 +190,30 @@ body {
 .badge-soft-warning { background-color: var(--color-warning-bg); color: var(--color-warning); }
 .badge-soft-danger  { background-color: var(--color-danger-bg);  color: var(--color-danger); }
 .badge-soft-info    { background-color: var(--color-info-bg);    color: var(--color-info); }
+
+/* Tarjetas KPI */
+.kpi-icon-wrapper {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+}
+
+.kpi-title {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.kpi-subtitle {
+    font-size: 0.78rem;
+    line-height: 1.25;
+}
+
+.min-w-0 {
+    min-width: 0;
+}

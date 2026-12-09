@@ -1,40 +1,32 @@
 @* Componente KpiCard Estandarizado - VisitaPDV Admin *@
 
-<div class="card vpdv-card border-0 shadow-sm h-100">
-    <div class="card-body p-3 d-flex flex-column justify-content-between">
-        <div class="d-flex align-items-center justify-content-between mb-2">
-            <div class="d-flex align-items-center">
-                <div class="kpi-icon-wrapper rounded-3 d-flex align-items-center justify-content-center me-2 @GetColorClassBg()">
-                    <i class="bi @Icono @GetColorClassText() fs-5"></i>
+<div class="card vpdv-card border-0 shadow-sm h-100 overflow-hidden">
+    <div class="card-body p-3 d-flex flex-column justify-content-between gap-2">
+        <div class="d-flex align-items-start justify-content-between gap-2">
+            <div class="d-flex align-items-start gap-2 min-w-0 flex-grow-1">
+                <div class="kpi-icon-wrapper rounded-3 d-flex align-items-center justify-content-center @GetColorClassBg()">
+                    <i class="bi @Icono @GetColorClassText() fs-6"></i>
                 </div>
-                <span class="text-secondary small fw-medium text-truncate" title="@Titulo">@Titulo</span>
+                <span class="kpi-title text-secondary fw-medium" title="@Titulo">@Titulo</span>
             </div>
             @if (Alerta)
             {
-                <span class="badge bg-danger rounded-pill" title="Requiere atención">
+                <span class="badge bg-danger rounded-pill flex-shrink-0" title="Requiere atención">
                     <i class="bi bi-exclamation-circle-fill"></i>
                 </span>
             }
         </div>
         <div>
-            <div class="fs-3 fw-bold @GetColorClassText() text-truncate">@Valor</div>
+            <div class="fs-3 fw-bold @GetColorClassText() lh-sm">@Valor</div>
             @if (!string.IsNullOrEmpty(Subtitulo))
             {
-                <div class="text-muted small mt-1 text-truncate" style="font-size: 0.78rem;" title="@Subtitulo">
+                <div class="text-muted mt-1 kpi-subtitle" title="@Subtitulo">
                     @Subtitulo
                 </div>
             }
         </div>
     </div>
 </div>
-
-<style>
-    .kpi-icon-wrapper {
-        width: 36px;
-        height: 36px;
-        flex-shrink: 0;
-    }
-</style>
 
 @code {
     [Parameter, EditorRequired] public string Titulo    { get; set; } = string.Empty;
