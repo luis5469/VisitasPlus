@@ -204,8 +204,8 @@ switch_current_atomic() {
 # --- Reinicio de servicios systemd y Health Checks ----------------------------
 restart_services() {
     log_info "Reiniciando servicios systemd: $API_SERVICE y $ADMIN_SERVICE..."
-    sudo systemctl restart "$API_SERVICE"
-    sudo systemctl restart "$ADMIN_SERVICE"
+    sudo systemctl restart "$API_SERVICE" 9>&-
+    sudo systemctl restart "$ADMIN_SERVICE" 9>&-
 }
 
 wait_http_200() {
@@ -387,13 +387,15 @@ cmd_deploy() {
     dotnet publish "$BUILD_SRC_DIR/$API_CSPROJ" \
         -c Release \
         -o "$NEW_RELEASE_DIR/api" \
-        --nologo >> "$LOG_FILE" 2>&1
+        --disable-build-servers \
+        --nologo 9>&- >> "$LOG_FILE" 2>&1
 
     log_info "Restaurando y compilando VisitaPDV.Admin (Release)..."
     dotnet publish "$BUILD_SRC_DIR/$ADMIN_CSPROJ" \
         -c Release \
         -o "$NEW_RELEASE_DIR/admin" \
-        --nologo >> "$LOG_FILE" 2>&1
+        --disable-build-servers \
+        --nologo 9>&- >> "$LOG_FILE" 2>&1
 
     if [[ ! -f "$NEW_RELEASE_DIR/api/VisitaPDV.API.dll" || ! -f "$NEW_RELEASE_DIR/admin/VisitaPDV.Admin.dll" ]]; then
         log_error "Artefactos publicados incompletos en $NEW_RELEASE_DIR."
