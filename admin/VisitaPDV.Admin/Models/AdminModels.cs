@@ -45,7 +45,8 @@ public record DashboardResumenModel(
 public record UsuarioModel(
     string Id, string Nombre, string Apellido, string Email,
     string Username, string Rol, bool Activo,
-    int IntentosFallidos, DateTime? UltimoLogin, string? ZonaId)
+    int IntentosFallidos, DateTime? UltimoLogin, string? ZonaId,
+    string? SupervisorId = null)
 {
     public bool BiometriaHabilitada { get; init; }
 
@@ -59,7 +60,8 @@ public record CreateUsuarioModel(
     string Username,
     string Password,
     string Rol,
-    string? ZonaId);
+    string? ZonaId,
+    string? SupervisorId = null);
 
 public record UpdateUsuarioModel(
     string Nombre,
@@ -67,7 +69,8 @@ public record UpdateUsuarioModel(
     string Email,
     string Username,
     string Rol,
-    string? ZonaId);
+    string? ZonaId,
+    string? SupervisorId = null);
 
 public record CambiarPasswordModel(
     string Password);

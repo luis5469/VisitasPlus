@@ -33,7 +33,8 @@ public class Usuario : AuditableEntity
         string nombre, string apellido,
         string email, string username,
         string passwordHash, UserRole rol,
-        string? zonaId = null) =>
+        string? zonaId = null,
+        string? supervisorId = null) =>
         new()
         {
             Nombre = nombre,
@@ -42,13 +43,15 @@ public class Usuario : AuditableEntity
             Username = username.ToLowerInvariant(),
             PasswordHash = passwordHash,
             Rol = rol,
-            ZonaId = string.IsNullOrWhiteSpace(zonaId) ? null : zonaId
+            ZonaId = string.IsNullOrWhiteSpace(zonaId) ? null : zonaId,
+            SupervisorId = string.IsNullOrWhiteSpace(supervisorId) ? null : supervisorId
         };
 
     public void Actualizar(
         string nombre, string apellido,
         string email, string username,
-        UserRole rol, string? zonaId)
+        UserRole rol, string? zonaId,
+        string? supervisorId = null)
     {
         Nombre = nombre;
         Apellido = apellido;
@@ -56,6 +59,7 @@ public class Usuario : AuditableEntity
         Username = username.ToLowerInvariant();
         Rol = rol;
         ZonaId = string.IsNullOrWhiteSpace(zonaId) ? null : zonaId;
+        SupervisorId = string.IsNullOrWhiteSpace(supervisorId) ? null : supervisorId;
     }
 
     public void ActualizarPassword(string passwordHash)

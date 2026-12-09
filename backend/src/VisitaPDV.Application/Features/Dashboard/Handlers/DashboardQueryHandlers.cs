@@ -7,7 +7,8 @@ namespace VisitaPDV.Application.Features.Dashboard.Handlers;
 
 public sealed class GetDashboardResumenQueryHandler(
     IDashboardRepository dashboardRepo,
-    ICacheService cache)
+    ICacheService cache,
+    ICurrentUserService currentUser)
     : IRequestHandler<GetDashboardResumenQuery, DashboardResumenDto>
 {
     private static readonly TimeSpan CacheExpiry = TimeSpan.FromMinutes(5);
@@ -18,27 +19,30 @@ public sealed class GetDashboardResumenQueryHandler(
         var desde = DateTime.SpecifyKind(request.Desde ?? DateTime.UtcNow.AddDays(-30), DateTimeKind.Utc);
         var hasta = DateTime.SpecifyKind(request.Hasta ?? DateTime.UtcNow, DateTimeKind.Utc);
 
-        var cacheKey = $"dashboard:resumen:{desde:yyyyMMdd}:{hasta:yyyyMMdd}";
-        var cached   = await cache.GetAsync<DashboardResumenDto>(cacheKey, cancellationToken);
+        var scopeRole = string.IsNullOrWhiteSpace(currentUser.Role) ? "Unknown" : currentUser.Role;
+        var scopeUser = string.IsNullOrWhiteSpace(currentUser.UserId) ? "anon" : currentUser.UserId;
+        var cacheKey  = $"dashboard:resumen:{scopeRole}:{scopeUser}:{desde:yyyyMMdd}:{hasta:yyyyMMdd}";
+        var cached    = await cache.GetAsync<DashboardResumenDto>(cacheKey, cancellationToken);
         if (cached is not null)
             return cached;
 
-        var kpis = await dashboardRepo.GetKpisAsync(desde, hasta, cancellationToken);
-        var categorias = await dashboardRepo.GetIncidenciasPorCategoriaAsync(desde, hasta, cancellationToken);
-        var eficiencia = await dashboardRepo.GetEficienciaPorVisitadorAsync(desde, hasta, cancellationToken);
-        var heatmap = await dashboardRepo.GetHeatmapPuntosAsync(desde, hasta, cancellationToken);
-        var alertas = await dashboardRepo.GetAlertasActivasAsync(cancellationToken);
-        var timeline = await dashboardRepo.GetNovedadesTimelineAsync(desde, hasta, cancellationToken);
+        var scopeIds   = await dashboardRepo.ResolveScopeUserIdsAsync(currentUser.UserId, currentUser.Role, cancellationToken);
+        var kpis       = await dashboardRepo.GetKpisAsync(desde, hasta, scopeIds, cancellationToken);
+        var categorias = await dashboardRepo.GetIncidenciasPorCategoriaAsync(desde, hasta, scopeIds, cancellationToken);
+        var eficiencia = await dashboardRepo.GetEficienciaPorVisitadorAsync(desde, hasta, scopeIds, cancellationToken);
+        var heatmap    = await dashboardRepo.GetHeatmapPuntosAsync(desde, hasta, scopeIds, cancellationToken);
+        var alertas    = await dashboardRepo.GetAlertasActivasAsync(scopeIds, cancellationToken);
+        var timeline   = await dashboardRepo.GetNovedadesTimelineAsync(desde, hasta, scopeIds, cancellationToken);
 
         var resultado = new DashboardResumenDto(
-            Desde:                  desde,
-            Hasta:                  hasta,
-            Kpis:                   kpis,
+            Desde:                   desde,
+            Hasta:                   hasta,
+            Kpis:                    kpis,
             IncidenciasPorCategoria: categorias,
-            EficienciaPorVisitador: eficiencia,
-            Heatmap:                heatmap,
-            AlertasActivas:         alertas,
-            Timeline:               timeline
+            EficienciaPorVisitador:  eficiencia,
+            Heatmap:                 heatmap,
+            AlertasActivas:          alertas,
+            Timeline:                timeline
         );
 
         await cache.SetAsync(cacheKey, resultado, CacheExpiry, cancellationToken);
@@ -48,7 +52,8 @@ public sealed class GetDashboardResumenQueryHandler(
 
 public sealed class ExportDashboardQueryHandler(
     IDashboardRepository dashboardRepo,
-    IExportService exportService)
+    IExportService exportService,
+    ICurrentUserService currentUser)
     : IRequestHandler<ExportDashboardQuery, ExportResultDto>
 {
     public async Task<ExportResultDto> Handle(
@@ -57,22 +62,23 @@ public sealed class ExportDashboardQueryHandler(
         var desde = DateTime.SpecifyKind(request.Desde ?? DateTime.UtcNow.AddDays(-30), DateTimeKind.Utc);
         var hasta = DateTime.SpecifyKind(request.Hasta ?? DateTime.UtcNow, DateTimeKind.Utc);
 
-        var kpis = await dashboardRepo.GetKpisAsync(desde, hasta, cancellationToken);
-        var categorias = await dashboardRepo.GetIncidenciasPorCategoriaAsync(desde, hasta, cancellationToken);
-        var eficiencia = await dashboardRepo.GetEficienciaPorVisitadorAsync(desde, hasta, cancellationToken);
-        var heatmap = await dashboardRepo.GetHeatmapPuntosAsync(desde, hasta, cancellationToken);
-        var alertas = await dashboardRepo.GetAlertasActivasAsync(cancellationToken);
-        var timeline = await dashboardRepo.GetNovedadesTimelineAsync(desde, hasta, cancellationToken);
+        var scopeIds   = await dashboardRepo.ResolveScopeUserIdsAsync(currentUser.UserId, currentUser.Role, cancellationToken);
+        var kpis       = await dashboardRepo.GetKpisAsync(desde, hasta, scopeIds, cancellationToken);
+        var categorias = await dashboardRepo.GetIncidenciasPorCategoriaAsync(desde, hasta, scopeIds, cancellationToken);
+        var eficiencia = await dashboardRepo.GetEficienciaPorVisitadorAsync(desde, hasta, scopeIds, cancellationToken);
+        var heatmap    = await dashboardRepo.GetHeatmapPuntosAsync(desde, hasta, scopeIds, cancellationToken);
+        var alertas    = await dashboardRepo.GetAlertasActivasAsync(scopeIds, cancellationToken);
+        var timeline   = await dashboardRepo.GetNovedadesTimelineAsync(desde, hasta, scopeIds, cancellationToken);
 
         var data = new DashboardResumenDto(
-            Desde:                  desde,
-            Hasta:                  hasta,
-            Kpis:                   kpis,
+            Desde:                   desde,
+            Hasta:                   hasta,
+            Kpis:                    kpis,
             IncidenciasPorCategoria: categorias,
-            EficienciaPorVisitador: eficiencia,
-            Heatmap:                heatmap,
-            AlertasActivas:         alertas,
-            Timeline:               timeline
+            EficienciaPorVisitador:  eficiencia,
+            Heatmap:                 heatmap,
+            AlertasActivas:          alertas,
+            Timeline:                timeline
         );
 
         return request.Formato.ToLowerInvariant() switch

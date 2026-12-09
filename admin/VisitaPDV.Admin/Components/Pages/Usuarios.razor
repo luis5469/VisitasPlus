@@ -353,10 +353,20 @@
                                 </div>
                             }
                             
-                            <div class="col-12">
+                            <div class="col-md-6">
                                 <label class="form-label small fw-semibold text-muted mb-1">Zona asignada (Opcional)</label>
                                 <InputText class="form-control" @bind-Value="_userForm.ZonaId" placeholder="Ej. Norte, Sur, Centro" />
                                 <ValidationMessage For="() => _userForm.ZonaId" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-muted mb-1">Supervisor asignado (Opcional)</label>
+                                <InputSelect class="form-select" @bind-Value="_userForm.SupervisorId">
+                                    <option value="">Sin supervisor asignado</option>
+                                    @foreach (var sup in SupervisoresDisponibles)
+                                    {
+                                        <option value="@sup.Id">@sup.Nombre @sup.Apellido (@sup.Rol)</option>
+                                    }
+                                </InputSelect>
                             </div>
                         </div>
                     </div>
@@ -557,6 +567,15 @@
         _showUserModal = true;
     }
 
+    private IEnumerable<UsuarioModel> SupervisoresDisponibles =>
+        (_usuarios ?? Enumerable.Empty<UsuarioModel>())
+            .Where(u => u.Activo &&
+                        u.Id != _editingUserId &&
+                        (string.Equals(u.Rol, "Supervisor", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(u.Rol, "Administrador", StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(u => u.Apellido)
+            .ThenBy(u => u.Nombre);
+
     private void OpenEditModal(UsuarioModel u)
     {
         _editingUserId = u.Id;
@@ -567,7 +586,8 @@
             Email = u.Email,
             Username = u.Username,
             Rol = u.Rol,
-            ZonaId = u.ZonaId
+            ZonaId = u.ZonaId,
+            SupervisorId = u.SupervisorId
         };
         _modalError = null;
         _showUserModal = true;
@@ -602,7 +622,8 @@
                     _userForm.Username,
                     _userForm.Password,
                     _userForm.Rol,
-                    _userForm.ZonaId
+                    _userForm.ZonaId,
+                    string.IsNullOrWhiteSpace(_userForm.SupervisorId) ? null : _userForm.SupervisorId
                 );
 
                 var result = await Api.CreateUsuarioAsync(createModel);
@@ -625,7 +646,8 @@
                     _userForm.Email,
                     _userForm.Username,
                     _userForm.Rol,
-                    _userForm.ZonaId
+                    _userForm.ZonaId,
+                    string.IsNullOrWhiteSpace(_userForm.SupervisorId) ? null : _userForm.SupervisorId
                 );
 
                 var result = await Api.UpdateUsuarioAsync(_editingUserId, updateModel);
@@ -725,6 +747,8 @@
         public string? Password { get; set; }
 
         public string? ZonaId { get; set; }
+
+        public string? SupervisorId { get; set; }
     }
 
     private sealed class PasswordForm

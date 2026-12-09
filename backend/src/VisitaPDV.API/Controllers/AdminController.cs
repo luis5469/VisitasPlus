@@ -39,7 +39,8 @@ public sealed class AdminController : BaseApiController
                 u.Activo,
                 u.IntentosFallidos,
                 u.UltimoLogin,
-                u.ZonaId))
+                u.ZonaId,
+                u.SupervisorId))
             .ToListAsync(ct);
 
         return Ok(ApiResponse<IEnumerable<UsuarioDto>>.Ok(usuarios));
@@ -101,7 +102,8 @@ public sealed class AdminController : BaseApiController
             usernameLower,
             passwordHash,
             userRole,
-            body.ZonaId?.Trim());
+            body.ZonaId?.Trim(),
+            body.SupervisorId?.Trim());
 
         usuario.CreatedBy = User.Identity?.Name ?? "admin";
         _db.Usuarios.Add(usuario);
@@ -138,13 +140,18 @@ public sealed class AdminController : BaseApiController
         if (!Enum.TryParse<UserRole>(body.Rol, true, out var userRole))
             return BadRequest(ApiResponse.Fail("Rol no válido."));
 
+        var supervisorId = string.Equals(body.SupervisorId?.Trim(), id, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : body.SupervisorId?.Trim();
+
         usuario.Actualizar(
             body.Nombre.Trim(),
             body.Apellido.Trim(),
             emailLower,
             usernameLower,
             userRole,
-            body.ZonaId?.Trim());
+            body.ZonaId?.Trim(),
+            supervisorId);
 
         usuario.UpdatedBy = User.Identity?.Name ?? "admin";
 
@@ -465,7 +472,8 @@ public sealed record UsuarioDto(
     bool Activo,
     int IntentosFallidos,
     DateTime? UltimoLogin,
-    string? ZonaId);
+    string? ZonaId,
+    string? SupervisorId = null);
 
 public sealed record ToggleActivoRequest(bool Activo);
 
@@ -557,7 +565,8 @@ public sealed record CreateUsuarioRequest(
     string Username,
     string Password,
     string Rol,
-    string? ZonaId);
+    string? ZonaId,
+    string? SupervisorId = null);
 
 public sealed record UpdateUsuarioRequest(
     string Nombre,
@@ -565,7 +574,8 @@ public sealed record UpdateUsuarioRequest(
     string Email,
     string Username,
     string Rol,
-    string? ZonaId);
+    string? ZonaId,
+    string? SupervisorId = null);
 
 public sealed record CambiarPasswordRequest(
     string Password);
