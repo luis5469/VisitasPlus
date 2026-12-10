@@ -145,7 +145,7 @@ class _ReportesTabState extends State<ReportesTab> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          state.message,
+                          state.mensaje,
                           style: tt.bodySmall?.copyWith(color: const Color(0xFF64748B)),
                           textAlign: TextAlign.center,
                         ),

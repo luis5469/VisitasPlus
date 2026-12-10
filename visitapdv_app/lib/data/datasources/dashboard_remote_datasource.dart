@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import '../../core/network/dio_client.dart';
+import '../../core/network/api_client.dart';
 import '../models/dashboard_model.dart';
 
 abstract class DashboardRemoteDataSource {
@@ -8,7 +8,7 @@ abstract class DashboardRemoteDataSource {
 }
 
 class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
-  final DioClient _client;
+  final ApiClient _client;
 
   DashboardRemoteDataSourceImpl(this._client);
 
@@ -22,7 +22,7 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     if (hasta != null) params['hasta'] = hasta.toIso8601String();
 
     final resp = await _client.dio.get(
-      '/api/dashboard',
+      '/dashboard',
       queryParameters: params,
     );
     return DashboardResumenModel.fromJson(
@@ -40,7 +40,7 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
     if (hasta != null) params['hasta'] = hasta.toIso8601String();
 
     final resp = await _client.dio.get(
-      '/api/dashboard/exportar',
+      '/dashboard/exportar',
       queryParameters: params,
       options: Options(responseType: ResponseType.bytes),
     );
