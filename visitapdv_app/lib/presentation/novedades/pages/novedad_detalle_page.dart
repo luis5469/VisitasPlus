@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../domain/entities/novedad_entity.dart';
+import '../../visitas/bloc/pdv_bloc.dart';
+import '../../visitas/bloc/visita_bloc.dart';
 import '../bloc/novedad_bloc.dart';
 import '../widgets/estado_badge.dart';
 
@@ -133,13 +135,14 @@ class _Body extends StatelessWidget {
           const Divider(height: 24),
 
           // Info principal
+          _campo('Punto de venta', _resolverNombrePdv(context, novedad.pdvId)),
           _campo('Título', novedad.titulo),
           _campo('Descripción', novedad.descripcion),
           _campo('Categoría', novedad.categoria),
           _campo('Prioridad', novedad.prioridad),
           _campo('Fecha seguimiento',
-              DateFormat('dd/MM/yyyy').format(novedad.fechaSeguimiento)),
-          _campo('Creado en', fmt.format(novedad.creadoEn)),
+              DateFormat('dd/MM/yyyy').format(novedad.fechaSeguimiento.toLocal())),
+          _campo('Creado en', fmt.format(novedad.creadoEn.toLocal())),
           const Divider(height: 24),
 
           // Archivos Adjuntos
@@ -221,6 +224,24 @@ class _Body extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _resolverNombrePdv(BuildContext context, String pdvId) {
+    final pdvState = context.read<PdvBloc>().state;
+    if (pdvState is PdvLoaded) {
+      final pdv = pdvState.all.where((p) => p.id == pdvId).firstOrNull;
+      if (pdv != null) return '${pdv.nombre} (${pdv.codigo})';
+    }
+    final visitaState = context.read<VisitaBloc>().state;
+    if (visitaState is VisitaLoaded) {
+      final v = visitaState.visitas.where((x) => x.pdvId == pdvId).firstOrNull;
+      if (v != null && v.pdvNombre.isNotEmpty) {
+        return v.pdvCodigo.isNotEmpty
+            ? '${v.pdvNombre} (${v.pdvCodigo})'
+            : v.pdvNombre;
+      }
+    }
+    return pdvId;
   }
 
   Widget _campo(String label, String valor) {
