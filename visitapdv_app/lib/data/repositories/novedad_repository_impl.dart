@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:injectable/injectable.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/error/failures.dart';
 import 'package:visitapdv_app/core/services/connectivity_service.dart';
@@ -19,9 +20,35 @@ class NovedadRepositoryImpl implements NovedadRepository {
   final ConnectivityService _connectivity;
   final SyncService _sync;
   final ImagenOfflineQueue _imagenQueue;
+  final _uuid = const Uuid();
 
   NovedadRepositoryImpl(
       this._remote, this._local, this._connectivity, this._sync, this._imagenQueue);
+
+  List<NovedadEntity> _mergeWithPending(
+    List<NovedadEntity> remoteItems,
+    List<NovedadEntity> pendingLocal, {
+    String? estado,
+    String? categoria,
+    String? pdvId,
+    String? visitaId,
+  }) {
+    final filteredPending = pendingLocal.where((n) {
+      if (estado != null && n.estado.toLowerCase() != estado.toLowerCase()) return false;
+      if (categoria != null && n.categoria.toLowerCase() != categoria.toLowerCase()) return false;
+      if (pdvId != null && n.pdvId != pdvId) return false;
+      if (visitaId != null && n.visitaId != visitaId) return false;
+      return true;
+    }).toList();
+
+    final remoteIds = remoteItems.map((e) => e.id).toSet();
+    final merged = [
+      ...filteredPending.where((p) => !remoteIds.contains(p.id)),
+      ...remoteItems,
+    ];
+    merged.sort((a, b) => b.creadoEn.compareTo(a.creadoEn));
+    return merged;
+  }
 
   @override
   Future<(List<NovedadEntity>, Failure?)> getNovedades({
@@ -32,11 +59,26 @@ class NovedadRepositoryImpl implements NovedadRepository {
     if (!_connectivity.isOnline) {
       return (await _local.getNovedades(), null);
     }
+
+    // Intentar subir cualquier operación pendiente antes de consultar
+    if (_sync.pendingCount > 0) {
+      await _sync.syncAll();
+    }
+
     final (data, err) = await _remote.getNovedades(
         estado: estado, categoria: categoria, pdvId: pdvId);
+    final pendingLocal = await _local.getPendientesSincronizacion();
+
     if (err == null) {
       await _local.cacheNovedades(data);
-      return (data, null);
+      final merged = _mergeWithPending(
+        data,
+        pendingLocal,
+        estado: estado,
+        categoria: categoria,
+        pdvId: pdvId,
+      );
+      return (merged, null);
     }
     if (err is NetworkFailure) {
       return (await _local.getNovedades(), null);
@@ -46,7 +88,7 @@ class NovedadRepositoryImpl implements NovedadRepository {
 
   @override
   Future<(NovedadEntity?, Failure?)> getNovedadById(String id) async {
-    if (!_connectivity.isOnline) {
+    if (id.startsWith('offline_') || !_connectivity.isOnline) {
       return (await _local.getNovedadById(id), null);
     }
     final (data, err) = await _remote.getNovedadById(id);
@@ -61,9 +103,20 @@ class NovedadRepositoryImpl implements NovedadRepository {
     if (!_connectivity.isOnline) {
       return (await _local.getByVisita(visitaId), null);
     }
+
+    if (_sync.pendingCount > 0) {
+      await _sync.syncAll();
+    }
+
     final (data, err) = await _remote.getByVisita(visitaId);
+    final pendingLocal = await _local.getPendientesSincronizacion();
+
     if (err == null) {
-      await _local.cacheNovedades(data);
+      final merged = _mergeWithPending(data, pendingLocal, visitaId: visitaId);
+      return (merged, null);
+    }
+    if (err is NetworkFailure) {
+      return (await _local.getByVisita(visitaId), null);
     }
     return (data, err);
   }
@@ -74,6 +127,50 @@ class NovedadRepositoryImpl implements NovedadRepository {
       return (await _local.getNovedades(), null);
     }
     return _remote.getMisNovedades();
+  }
+
+  Future<NovedadEntity> _guardarYEncolarNovedadOffline({
+    required String visitaId,
+    required String pdvId,
+    required String titulo,
+    required String descripcion,
+    required String categoria,
+    required String prioridad,
+    required String responsableSolucionId,
+    required String responsableSeguimientoId,
+    required DateTime fechaSeguimiento,
+  }) async {
+    final localId = 'offline_${_uuid.v4().substring(0, 8)}';
+    final localEntity = NovedadEntity(
+      id: localId,
+      visitaId: visitaId,
+      pdvId: pdvId,
+      titulo: titulo,
+      descripcion: descripcion,
+      categoria: categoria,
+      prioridad: prioridad,
+      estado: 'Abierta',
+      responsableSolucionId: responsableSolucionId,
+      responsableSeguimientoId: responsableSeguimientoId,
+      fechaSeguimiento: fechaSeguimiento,
+      sincronizado: false,
+      creadoEn: DateTime.now(),
+    );
+
+    await _local.saveNovedad(localEntity);
+    await _sync.enqueue('crear_novedad', {
+      'localId': localId,
+      'visitaId': visitaId,
+      'pdvId': pdvId,
+      'titulo': titulo,
+      'descripcion': descripcion,
+      'categoria': categoria,
+      'prioridad': prioridad,
+      'responsableSolucionId': responsableSolucionId,
+      'responsableSeguimientoId': responsableSeguimientoId,
+      'fechaSeguimiento': fechaSeguimiento.toUtc().toIso8601String(),
+    });
+    return localEntity;
   }
 
   @override
@@ -89,24 +186,82 @@ class NovedadRepositoryImpl implements NovedadRepository {
     required DateTime fechaSeguimiento,
   }) async {
     if (!_connectivity.isOnline) {
-      // Encolar para sync posterior
-      await _sync.enqueue('crear_novedad', {
-        'visitaId': visitaId,
-        'pdvId': pdvId,
-        'titulo': titulo,
-        'descripcion': descripcion,
-        'categoria': categoria,
-        'prioridad': prioridad,
-        'responsableSolucionId': responsableSolucionId,
-        'responsableSeguimientoId': responsableSeguimientoId,
-        'fechaSeguimiento': fechaSeguimiento.toIso8601String(),
-      });
-      return (null, const NetworkFailure());
+      final localEntity = await _guardarYEncolarNovedadOffline(
+        visitaId: visitaId,
+        pdvId: pdvId,
+        titulo: titulo,
+        descripcion: descripcion,
+        categoria: categoria,
+        prioridad: prioridad,
+        responsableSolucionId: responsableSolucionId,
+        responsableSeguimientoId: responsableSeguimientoId,
+        fechaSeguimiento: fechaSeguimiento,
+      );
+      return (localEntity, const NetworkFailure());
     }
 
     final (data, err) = await _remote.crearNovedad(
       visitaId: visitaId,
       pdvId: pdvId,
+      titulo: titulo,
+      descripcion: descripcion,
+      categoria: categoria,
+      prioridad: prioridad,
+      responsableSolucionId: responsableSolucionId,
+      responsableSeguimientoId: responsableSeguimientoId,
+      fechaSeguimiento: fechaSeguimiento,
+    );
+
+    if (err is NetworkFailure) {
+      // Si hubo timeout o corte momentáneo, guardar realmente offline para no perder datos
+      final localEntity = await _guardarYEncolarNovedadOffline(
+        visitaId: visitaId,
+        pdvId: pdvId,
+        titulo: titulo,
+        descripcion: descripcion,
+        categoria: categoria,
+        prioridad: prioridad,
+        responsableSolucionId: responsableSolucionId,
+        responsableSeguimientoId: responsableSeguimientoId,
+        fechaSeguimiento: fechaSeguimiento,
+      );
+      return (localEntity, const NetworkFailure());
+    }
+
+    if (err == null && data != null) {
+      await _local.saveNovedad(data);
+    }
+    return (data, err);
+  }
+
+  @override
+  Future<(NovedadEntity?, Failure?)> actualizarNovedad({
+    required String novedadId,
+    required String titulo,
+    required String descripcion,
+    required String categoria,
+    required String prioridad,
+    required String responsableSolucionId,
+    required String responsableSeguimientoId,
+    required DateTime fechaSeguimiento,
+  }) async {
+    if (novedadId.startsWith('offline_')) {
+      return (
+        null,
+        const ValidationFailure(
+            'Sincroniza primero esta novedad pendiente antes de editarla.'),
+      );
+    }
+    if (!_connectivity.isOnline) {
+      return (
+        null,
+        const NetworkFailure(
+            'Se requiere conexión a internet para editar la novedad.'),
+      );
+    }
+
+    final (data, err) = await _remote.actualizarNovedad(
+      novedadId: novedadId,
       titulo: titulo,
       descripcion: descripcion,
       categoria: categoria,
@@ -148,7 +303,6 @@ class NovedadRepositoryImpl implements NovedadRepository {
     double? longitud,
   }) async {
     if (!_connectivity.isOnline) {
-      // Encolar imagen offline
       final hive = NovedadImagenHiveModel()
         ..id = DateTime.now().millisecondsSinceEpoch.toString()
         ..novedadId = novedadId

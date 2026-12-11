@@ -14,6 +14,7 @@ import 'package:visitapdv_app/data/local/models/novedad_hive_model.dart';
 import 'package:visitapdv_app/data/datasources/novedad_local_datasource.dart';
 import 'package:visitapdv_app/core/services/imagen_offline_queue.dart';
 import 'package:visitapdv_app/presentation/auth/bloc/auth_bloc.dart';
+import 'package:visitapdv_app/presentation/novedades/bloc/novedad_bloc.dart';
 import 'package:visitapdv_app/presentation/visitas/bloc/visita_bloc.dart';
 import 'package:visitapdv_app/presentation/visitas/bloc/pdv_bloc.dart';
 import 'package:visitapdv_app/presentation/visitas/bloc/connectivity_cubit.dart';
@@ -76,6 +77,7 @@ class _VisitaPDVAppState extends State<VisitaPDVApp> {
         BlocProvider(create: (_) => getIt<ConnectivityCubit>()),
         BlocProvider(create: (_) => getIt<PdvBloc>()),
         BlocProvider(create: (_) => getIt<VisitaBloc>()),
+        BlocProvider(create: (_) => getIt<NovedadBloc>()),
       ],
       child: MaterialApp.router(
         title: 'VisitaPDV',

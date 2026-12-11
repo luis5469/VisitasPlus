@@ -111,19 +111,43 @@ public sealed class DashboardRepository(ApplicationDbContext context) : IDashboa
             : 0;
 
         // Visitas ejecutadas en el rango
-        var visitasEjecutadas = await visitasQuery
-            .CountAsync(v =>
+        var visitasCompletadasLista = await visitasQuery
+            .Where(v =>
                 v.Estado == VisitStatus.Completada &&
-                v.TimestampInicio >= desde && v.TimestampInicio <= hasta, ct);
+                v.TimestampInicio >= desde && v.TimestampInicio <= hasta)
+            .Select(v => new { v.VisitadorId, v.PdvId })
+            .ToListAsync(ct);
 
-        // Cumplimiento agenda
-        var totalAgendado = await agendaQuery
-            .CountAsync(a => a.FechaPlaneada >= desde && a.FechaPlaneada <= hasta, ct);
+        var visitasEjecutadas = visitasCompletadasLista.Count;
 
-        var visitasCompletadasAgenda = await agendaQuery
-            .CountAsync(a =>
-                a.FechaPlaneada >= desde && a.FechaPlaneada <= hasta &&
-                a.Completada, ct);
+        // Cumplimiento agenda (cuenta tanto AgendaVisita.Completada como agendas empatadas con visitas completadas)
+        var agendaLista = await agendaQuery
+            .Where(a => a.FechaPlaneada >= desde && a.FechaPlaneada <= hasta)
+            .Select(a => new { a.VisitadorId, a.PdvId, a.Completada })
+            .ToListAsync(ct);
+
+        var totalAgendado = agendaLista.Count;
+
+        var disponiblesPorPar = visitasCompletadasLista
+            .GroupBy(v => (v.VisitadorId, v.PdvId))
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var visitasCompletadasAgenda = 0;
+        foreach (var a in agendaLista.OrderByDescending(x => x.Completada))
+        {
+            var key = (a.VisitadorId, a.PdvId);
+            if (a.Completada)
+            {
+                visitasCompletadasAgenda++;
+                if (disponiblesPorPar.TryGetValue(key, out var rem) && rem > 0)
+                    disponiblesPorPar[key] = rem - 1;
+            }
+            else if (disponiblesPorPar.TryGetValue(key, out var rem) && rem > 0)
+            {
+                visitasCompletadasAgenda++;
+                disponiblesPorPar[key] = rem - 1;
+            }
+        }
 
         var cumplimiento = totalAgendado > 0
             ? Math.Round((double)visitasCompletadasAgenda / totalAgendado * 100, 2)
@@ -187,6 +211,7 @@ public sealed class DashboardRepository(ApplicationDbContext context) : IDashboa
             .Select(v => new
             {
                 v.VisitadorId,
+                v.PdvId,
                 Nombre   = v.Visitador.Nombre,
                 Apellido = v.Visitador.Apellido,
                 v.Estado,
@@ -209,16 +234,44 @@ public sealed class DashboardRepository(ApplicationDbContext context) : IDashboa
             });
 
         // Agenda por visitador
-        var agendaGrupo = await ScopedAgenda(visitadorIds)
+        var agendaItems = await ScopedAgenda(visitadorIds)
             .Where(a => a.FechaPlaneada >= desde && a.FechaPlaneada <= hasta)
-            .GroupBy(a => a.VisitadorId)
-            .Select(g => new
-            {
-                VisitadorId      = g.Key,
-                TotalAgendado    = g.Count(),
-                TotalCompletados = g.Count(a => a.Completada)
-            })
+            .Select(a => new { a.VisitadorId, a.PdvId, a.Completada })
             .ToListAsync(ct);
+
+        var visitasCompletadasPorPar = visitas
+            .Where(v => v.Estado == VisitStatus.Completada)
+            .GroupBy(v => (v.VisitadorId, v.PdvId))
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var agendaGrupo = agendaItems
+            .GroupBy(a => a.VisitadorId)
+            .Select(g =>
+            {
+                var completados = 0;
+                foreach (var a in g.OrderByDescending(x => x.Completada))
+                {
+                    var key = (a.VisitadorId, a.PdvId);
+                    if (a.Completada)
+                    {
+                        completados++;
+                        if (visitasCompletadasPorPar.TryGetValue(key, out var rem) && rem > 0)
+                            visitasCompletadasPorPar[key] = rem - 1;
+                    }
+                    else if (visitasCompletadasPorPar.TryGetValue(key, out var rem) && rem > 0)
+                    {
+                        completados++;
+                        visitasCompletadasPorPar[key] = rem - 1;
+                    }
+                }
+                return new
+                {
+                    VisitadorId      = g.Key,
+                    TotalAgendado    = g.Count(),
+                    TotalCompletados = completados
+                };
+            })
+            .ToList();
 
         // Novedades por visitador (a través de visita)
         var novedades = await ScopedNovedades(visitadorIds)

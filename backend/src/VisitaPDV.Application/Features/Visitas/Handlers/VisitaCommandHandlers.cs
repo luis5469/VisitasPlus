@@ -82,6 +82,11 @@ public sealed class FinalizarVisitaHandler(
 
         visita.Finalizar(cmd.Latitud, cmd.Longitud);
         visitaRepo.Update(visita);
+        await visitaRepo.CompletarAgendaAsociadaAsync(
+            visita.VisitadorId,
+            visita.PdvId,
+            visita.TimestampFin ?? DateTime.UtcNow,
+            ct);
         await uow.SaveChangesAsync(ct);
 
         return new VisitaDto(

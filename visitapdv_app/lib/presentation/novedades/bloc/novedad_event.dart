@@ -57,6 +57,31 @@ class NovedadCrearRequested extends NovedadEvent {
   List<Object?> get props => [visitaId, titulo];
 }
 
+class NovedadActualizarRequested extends NovedadEvent {
+  final String novedadId;
+  final String titulo;
+  final String descripcion;
+  final String categoria;
+  final String prioridad;
+  final String responsableSolucionId;
+  final String responsableSeguimientoId;
+  final DateTime fechaSeguimiento;
+
+  const NovedadActualizarRequested({
+    required this.novedadId,
+    required this.titulo,
+    required this.descripcion,
+    required this.categoria,
+    required this.prioridad,
+    required this.responsableSolucionId,
+    required this.responsableSeguimientoId,
+    required this.fechaSeguimiento,
+  });
+
+  @override
+  List<Object?> get props => [novedadId, titulo, prioridad];
+}
+
 class NovedadCambiarEstadoRequested extends NovedadEvent {
   final String novedadId;
   final String nuevoEstado;

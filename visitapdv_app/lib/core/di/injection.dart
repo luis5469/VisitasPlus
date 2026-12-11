@@ -32,9 +32,9 @@ Future<void> configureDependencies() async {
   // Registros manuales temporales para novedades mientras injection.config.dart
   // no refleje las clases agregadas recientemente.
   if (!getIt.isRegistered<NovedadLocalDataSource>()) {
-    getIt.registerLazySingleton<NovedadLocalDataSource>(
-      () => NovedadLocalDataSource(),
-    );
+    final localDs = NovedadLocalDataSource();
+    await localDs.init();
+    getIt.registerLazySingleton<NovedadLocalDataSource>(() => localDs);
   }
 
   if (!getIt.isRegistered<NovedadRemoteDataSource>()) {
@@ -48,9 +48,9 @@ Future<void> configureDependencies() async {
   }
 
   if (!getIt.isRegistered<ImagenOfflineQueue>()) {
-    getIt.registerLazySingleton<ImagenOfflineQueue>(
-      () => ImagenOfflineQueue(getIt()),
-    );
+    final imgQueue = ImagenOfflineQueue(getIt());
+    await imgQueue.init();
+    getIt.registerLazySingleton<ImagenOfflineQueue>(() => imgQueue);
   }
 
   if (!getIt.isRegistered<NovedadRepository>()) {

@@ -6,9 +6,14 @@ import 'package:go_router/go_router.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/imagen_offline_queue.dart';
+import '../../../core/services/sync_service.dart';
+import '../../../domain/entities/novedad_entity.dart';
+import '../../../domain/entities/pdv_entity.dart';
+import '../../../domain/entities/visita_entity.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../novedades/bloc/novedad_bloc.dart';
+import '../../visitas/bloc/pdv_bloc.dart';
 import '../../visitas/bloc/visita_bloc.dart';
 
 class HomePage extends StatefulWidget {
@@ -20,6 +25,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   StreamSubscription<bool>? _connectivitySubscription;
+  StreamSubscription<int>? _syncSubscription;
 
   @override
   void initState() {
@@ -30,27 +36,81 @@ class _HomePageState extends State<HomePage> {
     // Escuchar cambios de conectividad para refrescar UI del estado de sync
     _connectivitySubscription = getIt<ConnectivityService>()
         .onConnectivityChanged
-        .listen((_) {
-      if (mounted) setState(() {});
+        .listen((isOnline) {
+      if (!mounted) return;
+      if (isOnline) {
+        _refreshData();
+      } else {
+        setState(() {});
+      }
+    });
+
+    // Escuchar finalización de sincronización automática
+    _syncSubscription = getIt<SyncService>().onSyncCompleted.listen((count) {
+      if (!mounted) return;
+      context.read<VisitaBloc>().add(const VisitaLoadRequested());
+      context.read<NovedadBloc>().add(const NovedadLoadRequested());
+      setState(() {});
     });
   }
 
   @override
   void dispose() {
     _connectivitySubscription?.cancel();
+    _syncSubscription?.cancel();
     super.dispose();
   }
 
-  void _refreshData() {
+  List<PdvEntity> _cachedPdvs = const [];
+  List<VisitaEntity> _cachedVisitas = const [];
+  VisitaEntity? _cachedActiva;
+  List<NovedadEntity> _cachedNovedades = const [];
+
+  Future<void> _refreshData({bool showFeedback = false}) async {
+    final syncService = getIt<SyncService>();
+    final imgQueue = getIt<ImagenOfflineQueue>();
+    final pendingBefore = syncService.pendingCount + imgQueue.pendientes;
+
+    final syncedOps = await syncService.syncAll(resetRetries: true);
+    await imgQueue.sincronizar();
+
+    if (!mounted) return;
+    context.read<PdvBloc>().add(const PdvLoadRequested());
     context.read<VisitaBloc>().add(const VisitaLoadRequested());
     context.read<NovedadBloc>().add(const NovedadLoadRequested());
     context.read<NovedadBloc>().add(const NovedadSincronizarImagenesRequested());
+    setState(() {});
+
+    if (showFeedback && mounted) {
+      final pendingAfter = syncService.pendingCount + imgQueue.pendientes;
+      final msg = syncedOps > 0
+          ? 'Se sincronizaron $syncedOps registro(s) pendiente(s).'
+          : pendingAfter > 0
+              ? 'Quedan $pendingAfter registro(s) pendientes por subir.'
+              : pendingBefore == 0
+                  ? 'Datos actualizados.'
+                  : 'Sincronización completada.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  bool _isSameLocalDay(DateTime dt, DateTime today) {
+    final local = dt.toLocal();
+    return local.year == today.year &&
+        local.month == today.month &&
+        local.day == today.day;
+  }
+
+  bool _esPrioridadCritica(String prioridad) {
+    final p = prioridad.trim().toLowerCase();
+    return p == 'crítica' || p == 'critica';
   }
 
   String _formatTime(DateTime dt) {
-    final hour = dt.hour.toString().padLeft(2, '0');
-    final minute = dt.minute.toString().padLeft(2, '0');
-    final suffix = dt.hour >= 12 ? 'PM' : 'AM';
+    final local = dt.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    final suffix = local.hour >= 12 ? 'PM' : 'AM';
     return "$hour:$minute $suffix";
   }
 
@@ -62,75 +122,119 @@ class _HomePageState extends State<HomePage> {
     final authState = context.watch<AuthBloc>().state;
     final user = authState is AuthAuthenticated ? authState.user : null;
 
-    // Calcular estado de sincronización
+    // Calcular estado de sincronización (cola de operaciones + cola de imágenes)
     final isOnline = getIt<ConnectivityService>().isOnline;
-    final pendingQueue = getIt<ImagenOfflineQueue>().pendientes;
+    final pendingQueue =
+        getIt<SyncService>().pendingCount + getIt<ImagenOfflineQueue>().pendientes;
     final bool hasPendingSync = pendingQueue > 0;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
-        child: BlocBuilder<VisitaBloc, VisitaState>(
-          builder: (context, visitaState) {
-            return BlocBuilder<NovedadBloc, NovedadState>(
-              builder: (context, novedadState) {
-                final visitas = visitaState is VisitaLoaded ? visitaState.visitas : [];
-                final activa = visitaState is VisitaLoaded ? visitaState.visitaActiva : null;
-                final novedades = novedadState is NovedadLoaded ? novedadState.novedades : [];
-
-                // Métricas
-                final totalProgramados = visitas.length;
-                final visitadosCount = visitas.where((v) => v.estaCompletada).length;
-                final pendientesCount = visitas.where((v) => !v.estaCompletada && !v.estaEnCurso).length;
-                final novedadesCount = novedades.length;
-
-                // Acciones críticas
-                final novedadesCriticasCount = novedades.where((n) =>
-                    (n.estaAbierta || n.estaEnProgreso) &&
-                    (n.prioridad.toLowerCase() == 'alta' || n.prioridad.toLowerCase() == 'critica')
-                ).length;
-                final novedadesAbiertasCount = novedades.where((n) => n.estaAbierta || n.estaEnProgreso).length;
-
-                // Porcentaje cumplimiento
-                final double cumplimiento = totalProgramados > 0 
-                    ? (visitadosCount / totalProgramados) * 100 
-                    : 0.0;
-
-                // Actividad Reciente
-                final List<_ActivityItem> recentActivities = [];
-                final today = DateTime.now();
-
-                // 1. Visitas completadas hoy
-                for (final v in visitas.where((v) => v.estaCompletada)) {
-                  final time = v.timestampFin ?? v.timestampInicio;
-                  if (time.year == today.year && time.month == today.month && time.day == today.day) {
-                    recentActivities.add(_ActivityItem(
-                      title: v.pdvNombre,
-                      subtitle: 'Visita completada',
-                      time: _formatTime(time),
-                      timestamp: time,
-                      isSuccess: true,
-                    ));
-                  }
+        child: BlocBuilder<PdvBloc, PdvState>(
+          builder: (context, pdvState) {
+            if (pdvState is PdvLoaded) {
+              _cachedPdvs = pdvState.all;
+            }
+            return BlocBuilder<VisitaBloc, VisitaState>(
+              builder: (context, visitaState) {
+                if (visitaState is VisitaLoaded) {
+                  _cachedVisitas = visitaState.visitas;
+                  _cachedActiva = visitaState.visitaActiva;
                 }
+                return BlocBuilder<NovedadBloc, NovedadState>(
+                  builder: (context, novedadState) {
+                    if (novedadState is NovedadLoaded) {
+                      _cachedNovedades = novedadState.novedades;
+                    }
 
-                // 2. Novedades de hoy
-                for (final n in novedades) {
-                  final time = n.creadoEn;
-                  if (time.year == today.year && time.month == today.month && time.day == today.day) {
-                    final pdvName = visitas.where((v) => v.pdvId == n.pdvId).firstOrNull?.pdvNombre ?? 'Punto de Venta';
-                    recentActivities.add(_ActivityItem(
-                      title: pdvName,
-                      subtitle: '${n.categoria} reportado',
-                      time: _formatTime(time),
-                      timestamp: time,
-                      isSuccess: false,
-                    ));
-                  }
-                }
+                    final pdvs = _cachedPdvs;
+                    final visitas = _cachedVisitas;
+                    final activa = _cachedActiva;
+                    final novedades = _cachedNovedades;
+                    final today = DateTime.now();
 
-                // Ordenar por hora descendente
-                recentActivities.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+                    // PDVs visitados hoy (finalizados)
+                    final visitasCompletadasHoy = visitas
+                        .where((v) =>
+                            v.estaCompletada &&
+                            _isSameLocalDay(v.timestampFin ?? v.timestampInicio, today))
+                        .toList();
+                    final pdvsVisitadosHoyIds =
+                        visitasCompletadasHoy.map((v) => v.pdvId).toSet();
+
+                    // Métricas de Hoja de Ruta (usando PDVs asignados reales)
+                    final totalProgramados = pdvs.isNotEmpty
+                        ? pdvs.length
+                        : pdvsVisitadosHoyIds.length + (activa != null ? 1 : 0);
+                    final visitadosCount = pdvs.isNotEmpty
+                        ? pdvs.where((p) => pdvsVisitadosHoyIds.contains(p.id)).length
+                        : pdvsVisitadosHoyIds.length;
+                    final pendientesCount = pdvs.isNotEmpty
+                        ? pdvs
+                            .where((p) =>
+                                !pdvsVisitadosHoyIds.contains(p.id) &&
+                                p.id != activa?.pdvId)
+                            .length
+                        : 0;
+                    final totalHistorialVisitas =
+                        visitas.where((v) => v.estaCompletada).length;
+
+                    final novedadesCount = novedades.length;
+
+                    // Solo contar como críticas las que realmente tienen prioridad Crítica
+                    final novedadesCriticasCount = novedades
+                        .where((n) =>
+                            (n.estaAbierta || n.estaEnProgreso) &&
+                            _esPrioridadCritica(n.prioridad))
+                        .length;
+                    final novedadesAbiertasCount = novedades
+                        .where((n) => n.estaAbierta || n.estaEnProgreso)
+                        .length;
+
+                    // Porcentaje cumplimiento del día
+                    final double cumplimiento = totalProgramados > 0
+                        ? (visitadosCount / totalProgramados) * 100
+                        : 0.0;
+
+                    // Actividad Reciente de hoy
+                    final List<_ActivityItem> recentActivities = [];
+
+                    for (final v in visitasCompletadasHoy) {
+                      final time = v.timestampFin ?? v.timestampInicio;
+                      recentActivities.add(_ActivityItem(
+                        title: v.pdvNombre,
+                        subtitle: 'Visita completada',
+                        time: _formatTime(time),
+                        timestamp: time.toLocal(),
+                        isSuccess: true,
+                      ));
+                    }
+
+                    for (final n in novedades) {
+                      if (_isSameLocalDay(n.creadoEn, today)) {
+                        final pdvName = pdvs
+                                .where((p) => p.id == n.pdvId)
+                                .firstOrNull
+                                ?.nombre ??
+                            visitas
+                                .where((v) => v.pdvId == n.pdvId)
+                                .firstOrNull
+                                ?.pdvNombre ??
+                            'Punto de Venta';
+                        recentActivities.add(_ActivityItem(
+                          title: pdvName,
+                          subtitle: n.sincronizado
+                              ? '${n.categoria} · ${n.titulo}'
+                              : '${n.categoria} · ${n.titulo} (Offline · pendiente de subir)',
+                          time: _formatTime(n.creadoEn),
+                          timestamp: n.creadoEn.toLocal(),
+                          isSuccess: false,
+                        ));
+                      }
+                    }
+
+                    recentActivities.sort((a, b) => b.timestamp.compareTo(a.timestamp));
 
                 return RefreshIndicator(
                   onRefresh: () async {
@@ -202,7 +306,8 @@ class _HomePageState extends State<HomePage> {
                             ),
                           ),
                           IconButton(
-                            onPressed: _refreshData,
+                            tooltip: 'Sincronizar ahora',
+                            onPressed: () => _refreshData(showFeedback: true),
                             icon: const Icon(Icons.sync_rounded, color: Color(0xFF00695C)),
                           ),
                         ],
@@ -540,7 +645,7 @@ class _HomePageState extends State<HomePage> {
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        '$visitadosCount Visitas',
+                                        '$totalHistorialVisitas Visitas',
                                         style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                                       ),
                                     ],
@@ -579,6 +684,8 @@ class _HomePageState extends State<HomePage> {
                         ...recentActivities.map((act) => _buildRecentActivityRow(act)),
                     ],
                   ),
+                );
+                  },
                 );
               },
             );

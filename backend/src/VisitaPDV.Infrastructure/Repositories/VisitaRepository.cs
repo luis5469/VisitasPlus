@@ -31,4 +31,32 @@ public sealed class VisitaRepository(ApplicationDbContext context)
         => await DbSet.Include(v => v.Pdv)
                       .Include(v => v.Visitador)
                       .FirstOrDefaultAsync(v => v.Id == id, ct);
+
+    public async Task<bool> CompletarAgendaAsociadaAsync(
+        string visitadorId, string pdvId, DateTime fechaUtc, CancellationToken ct = default)
+    {
+        var inicioMes = new DateTime(fechaUtc.Year, fechaUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var finMes    = inicioMes.AddMonths(1);
+
+        var pendientes = await context.AgendaVisitas
+            .Where(a =>
+                !a.Completada &&
+                a.VisitadorId == visitadorId &&
+                a.PdvId == pdvId &&
+                a.FechaPlaneada >= inicioMes &&
+                a.FechaPlaneada < finMes)
+            .OrderBy(a => a.FechaPlaneada)
+            .ToListAsync(ct);
+
+        if (pendientes.Count == 0)
+            return false;
+
+        // Priorizar la agenda cuya fecha planeada esté más cercana a la fecha de ejecución
+        var objetivo = pendientes
+            .OrderBy(a => Math.Abs((a.FechaPlaneada.Date - fechaUtc.Date).TotalDays))
+            .First();
+
+        objetivo.Completar();
+        return true;
+    }
 }

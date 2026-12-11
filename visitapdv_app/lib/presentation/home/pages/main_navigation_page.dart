@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection.dart';
 import '../../novedades/bloc/novedad_bloc.dart';
 import '../../novedades/pages/novedades_list_page.dart';
+import '../../visitas/bloc/pdv_bloc.dart';
+import '../../visitas/bloc/visita_bloc.dart';
 import '../../visitas/pages/pdv_list_page.dart';
 import 'home_page.dart';
 import 'reportes_tab.dart';
@@ -17,18 +18,44 @@ class MainNavigationPage extends StatefulWidget {
 
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int _currentIndex = 0;
+  final ValueNotifier<int> _reportesRefresh = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _reportesRefresh.dispose();
+    super.dispose();
+  }
+
+  void _onTabSelected(int idx) {
+    setState(() {
+      _currentIndex = idx;
+    });
+
+    if (idx == 0) {
+      context.read<PdvBloc>().add(const PdvLoadRequested());
+      context.read<VisitaBloc>().add(const VisitaLoadRequested());
+      context.read<NovedadBloc>().add(const NovedadLoadRequested());
+    } else if (idx == 1) {
+      context.read<PdvBloc>().add(const PdvLoadRequested());
+      context.read<VisitaBloc>().add(const VisitaLoadRequested());
+    } else if (idx == 2) {
+      context.read<NovedadBloc>().add(const NovedadLoadRequested());
+    } else if (idx == 3) {
+      _reportesRefresh.value++;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
         index: _currentIndex,
-        children: const [
-          HomePage(),
-          PdvListPage(),
-          NovedadesListPage(),
-          ReportesTab(),
-          PerfilTab(),
+        children: [
+          const HomePage(),
+          const PdvListPage(),
+          const NovedadesListPage(),
+          ReportesTab(refreshListenable: _reportesRefresh),
+          const PerfilTab(),
         ],
       ),
       bottomNavigationBar: Container(
@@ -43,13 +70,9 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
         ),
         child: NavigationBar(
           selectedIndex: _currentIndex,
-          onDestinationSelected: (idx) {
-            setState(() {
-              _currentIndex = idx;
-            });
-          },
+          onDestinationSelected: _onTabSelected,
           backgroundColor: Colors.white,
-          indicatorColor: const Color(0xFFE0F2F1), // Soft primary color tint
+          indicatorColor: const Color(0xFFE0F2F1),
           height: 64,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           destinations: const [

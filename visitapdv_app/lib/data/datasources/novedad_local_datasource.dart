@@ -1,6 +1,5 @@
 import 'package:hive/hive.dart';
 import 'package:injectable/injectable.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../domain/entities/novedad_entity.dart';
 import '../local/models/novedad_hive_model.dart';
@@ -8,46 +7,81 @@ import '../local/models/novedad_hive_model.dart';
 @lazySingleton
 class NovedadLocalDataSource {
   static const _boxName = 'novedades';
-  final _uuid = const Uuid();
 
-  late Box<NovedadHiveModel> _box;
+  Box<NovedadHiveModel>? _box;
 
   @PostConstruct(preResolve: true)
   Future<void> init() async {
-    _box = await Hive.openBox<NovedadHiveModel>(_boxName);
+    if (Hive.isBoxOpen(_boxName)) {
+      _box = Hive.box<NovedadHiveModel>(_boxName);
+    } else {
+      _box = await Hive.openBox<NovedadHiveModel>(_boxName);
+    }
+  }
+
+  Future<Box<NovedadHiveModel>> _ensureBox() async {
+    if (_box == null || !_box!.isOpen) {
+      await init();
+    }
+    return _box!;
   }
 
   Future<void> cacheNovedades(List<NovedadEntity> novedades) async {
+    final box = await _ensureBox();
+    // Conservar novedades offline pendientes y actualizar las sincronizadas del servidor
+    final syncedKeys = box.keys.where((k) {
+      final item = box.get(k);
+      return item != null && !item.pendienteSincronizacion && item.sincronizado;
+    }).toList();
+    for (final k in syncedKeys) {
+      await box.delete(k);
+    }
     for (final n in novedades) {
-      await _box.put(n.id, _toHive(n));
+      await box.put(n.id, _toHive(n));
     }
   }
 
   Future<void> saveNovedad(NovedadEntity novedad) async {
-    await _box.put(novedad.id, _toHive(novedad));
+    final box = await _ensureBox();
+    await box.put(novedad.id, _toHive(novedad));
+  }
+
+  Future<void> deleteNovedad(String id) async {
+    final box = await _ensureBox();
+    await box.delete(id);
   }
 
   Future<List<NovedadEntity>> getNovedades() async {
-    return _box.values.map(_fromHive).toList();
+    final box = await _ensureBox();
+    final list = box.values.map(_fromHive).toList();
+    list.sort((a, b) => b.creadoEn.compareTo(a.creadoEn));
+    return list;
   }
 
   Future<NovedadEntity?> getNovedadById(String id) async {
-    final h = _box.get(id);
+    final box = await _ensureBox();
+    final h = box.get(id);
     return h != null ? _fromHive(h) : null;
   }
 
   Future<List<NovedadEntity>> getByVisita(String visitaId) async {
-    return _box.values
+    final box = await _ensureBox();
+    final list = box.values
         .where((n) => n.visitaId == visitaId)
         .map(_fromHive)
         .toList();
+    list.sort((a, b) => b.creadoEn.compareTo(a.creadoEn));
+    return list;
   }
 
   Future<List<NovedadEntity>> getPendientesSincronizacion() async {
-    return _box.values
-        .where((n) => n.pendienteSincronizacion)
+    final box = await _ensureBox();
+    final list = box.values
+        .where((n) => n.pendienteSincronizacion || !n.sincronizado)
         .map(_fromHive)
         .toList();
+    list.sort((a, b) => b.creadoEn.compareTo(a.creadoEn));
+    return list;
   }
 
   // ─── MAPPERS ─────────────────────────────────────────────────────────────

@@ -3,8 +3,8 @@ class ApiConstants {
 
   static const String baseUrl = 'https://visitas.digitalexpressplus.com/api'; // Producción VPS (HTTPS)
   static const bool isTestingMode = true; // Define si el entorno es pruebas o producción
-  static const Duration connectTimeout = Duration(seconds: 8);
-  static const Duration receiveTimeout = Duration(seconds: 8);
+  static const Duration connectTimeout = Duration(seconds: 20);
+  static const Duration receiveTimeout = Duration(seconds: 20);
 
   // Auth endpoints
   static const String login   = '/auth/login';

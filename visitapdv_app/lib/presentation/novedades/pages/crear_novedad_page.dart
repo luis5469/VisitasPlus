@@ -7,16 +7,19 @@ import 'package:get_it/get_it.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/constants/api_constants.dart';
+import '../../../domain/entities/novedad_entity.dart';
 import '../bloc/novedad_bloc.dart';
 import '../../visitas/bloc/pdv_bloc.dart';
 
 class CrearNovedadPage extends StatefulWidget {
   final String visitaId;
   final String pdvId;
+  final NovedadEntity? novedadEditar;
   const CrearNovedadPage({
     super.key,
     required this.visitaId,
     required this.pdvId,
+    this.novedadEditar,
   });
 
   @override
@@ -35,6 +38,8 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
   DateTime _fechaSeguimiento = DateTime.now().add(const Duration(days: 3));
   bool _analizandoConIA = false;
 
+  bool get _esEdicion => widget.novedadEditar != null;
+
   final List<String> _categorias = [
     'Inventario', 'Limpieza', 'Exhibición', 'Precio', 'Equipamiento', 'Otro'
   ];
@@ -43,8 +48,28 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
   @override
   void initState() {
     super.initState();
-    _responsableSolucionCtrl.text = 'USR-ADMINS';
-    _responsableSeguimientoCtrl.text = 'USR-ADMINS';
+    final edit = widget.novedadEditar;
+    if (edit != null) {
+      _tituloCtrl.text = edit.titulo;
+      _descCtrl.text = edit.descripcion;
+      if (edit.categoria.isNotEmpty && !_categorias.contains(edit.categoria)) {
+        _categorias.add(edit.categoria);
+      }
+      _categoria = edit.categoria.isNotEmpty ? edit.categoria : null;
+      _prioridad = _prioridades.contains(edit.prioridad)
+          ? edit.prioridad
+          : (edit.prioridad.toLowerCase() == 'critica' ? 'Crítica' : null);
+      _responsableSolucionCtrl.text = edit.responsableSolucionId.isNotEmpty
+          ? edit.responsableSolucionId
+          : 'USR-ADMINS';
+      _responsableSeguimientoCtrl.text = edit.responsableSeguimientoId.isNotEmpty
+          ? edit.responsableSeguimientoId
+          : 'USR-ADMINS';
+      _fechaSeguimiento = edit.fechaSeguimiento.toLocal();
+    } else {
+      _responsableSolucionCtrl.text = 'USR-ADMINS';
+      _responsableSeguimientoCtrl.text = 'USR-ADMINS';
+    }
   }
 
   @override
@@ -133,14 +158,14 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Nueva Novedad')),
+      appBar: AppBar(title: Text(_esEdicion ? 'Editar Novedad' : 'Nueva Novedad')),
       body: BlocListener<NovedadBloc, NovedadState>(
         listener: (context, state) {
           if (state is NovedadActionSuccess) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text(state.message)),
             );
-            context.pop();
+            context.pop(true);
           }
           if (state is NovedadError) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -299,12 +324,13 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
                       DateFormat('dd/MM/yyyy').format(_fechaSeguimiento)),
                   trailing: const Icon(Icons.calendar_today),
                   onTap: () async {
+                    final now = DateTime.now();
+                    final minDate = _fechaSeguimiento.isBefore(now) ? _fechaSeguimiento : now;
                     final picked = await showDatePicker(
                       context: context,
                       initialDate: _fechaSeguimiento,
-                      firstDate: DateTime.now(),
-                      lastDate: DateTime.now()
-                          .add(const Duration(days: 365)),
+                      firstDate: minDate,
+                      lastDate: now.add(const Duration(days: 365)),
                     );
                     if (picked != null) {
                       setState(() => _fechaSeguimiento = picked);
@@ -340,7 +366,7 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
                 ),
                 const Gap(20),
 
-                // Botón crear
+                // Botón crear / guardar
                 BlocBuilder<NovedadBloc, NovedadState>(
                   builder: (context, state) {
                     final cargando = state is NovedadLoading;
@@ -351,7 +377,7 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
                         child: cargando
                             ? const CircularProgressIndicator(
                                 color: Colors.white)
-                            : const Text('Crear Novedad'),
+                            : Text(_esEdicion ? 'Guardar Cambios' : 'Crear Novedad'),
                       ),
                     );
                   },
@@ -366,7 +392,22 @@ class _CrearNovedadPageState extends State<CrearNovedadPage> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    
+
+    if (_esEdicion) {
+      context.read<NovedadBloc>().add(NovedadActualizarRequested(
+            novedadId: widget.novedadEditar!.id,
+            titulo: _tituloCtrl.text.trim(),
+            descripcion: _descCtrl.text.trim(),
+            categoria: _categoria!,
+            prioridad: _prioridad!,
+            responsableSolucionId: _responsableSolucionCtrl.text.trim(),
+            responsableSeguimientoId:
+                _responsableSeguimientoCtrl.text.trim(),
+            fechaSeguimiento: _fechaSeguimiento,
+          ));
+      return;
+    }
+
     // Si visitaId o pdvId están vacíos, usar los IDs de prueba para evitar el Bad Request
     final vId = widget.visitaId.isEmpty ? 'VIS-000001' : widget.visitaId;
     final pId = widget.pdvId.isEmpty ? 'PDV-000001' : widget.pdvId;

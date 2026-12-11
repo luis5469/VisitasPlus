@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection.dart';
@@ -10,7 +11,8 @@ import '../../dashboard/bloc/dashboard_event.dart';
 import '../../dashboard/bloc/dashboard_state.dart';
 
 class ReportesTab extends StatefulWidget {
-  const ReportesTab({super.key});
+  final ValueListenable<int>? refreshListenable;
+  const ReportesTab({super.key, this.refreshListenable});
 
   @override
   State<ReportesTab> createState() => _ReportesTabState();
@@ -33,11 +35,13 @@ class _ReportesTabState extends State<ReportesTab> {
   void initState() {
     super.initState();
     _dashboardBloc = getIt<DashboardBloc>();
+    widget.refreshListenable?.addListener(_loadCurrentMonth);
     _loadCurrentMonth();
   }
 
   @override
   void dispose() {
+    widget.refreshListenable?.removeListener(_loadCurrentMonth);
     _dashboardBloc.close();
     super.dispose();
   }

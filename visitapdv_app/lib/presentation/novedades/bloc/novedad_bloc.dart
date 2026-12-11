@@ -22,12 +22,17 @@ class NovedadBloc extends Bloc<NovedadEvent, NovedadState> {
   final CameraService _camera;
   final ImagenOfflineQueue _imagenQueue;
 
+  String? _lastEstado;
+  String? _lastCategoria;
+  String? _lastPdvId;
+
   NovedadBloc(this._repo, this._camera, this._imagenQueue)
       : super(const NovedadInitial()) {
     on<NovedadLoadRequested>(_onLoad);
     on<NovedadByVisitaRequested>(_onByVisita);
     on<NovedadDetailRequested>(_onDetail);
     on<NovedadCrearRequested>(_onCrear);
+    on<NovedadActualizarRequested>(_onActualizar);
     on<NovedadCambiarEstadoRequested>(_onCambiarEstado);
     on<NovedadCapturarImagenRequested>(_onCapturarImagen);
     on<NovedadCapturarVideoRequested>(_onCapturarVideo);
@@ -41,6 +46,9 @@ class NovedadBloc extends Bloc<NovedadEvent, NovedadState> {
 
   Future<void> _onLoad(
       NovedadLoadRequested event, Emitter<NovedadState> emit) async {
+    _lastEstado = event.estado;
+    _lastCategoria = event.categoria;
+    _lastPdvId = event.pdvId;
     emit(const NovedadLoading());
     final (data, err) = await _repo.getNovedades(
       estado: event.estado,
@@ -98,6 +106,39 @@ class NovedadBloc extends Bloc<NovedadEvent, NovedadState> {
             ? 'Novedad guardada offline. Se sincronizará cuando recuperes conexión.'
             : 'Novedad creada exitosamente.',
         novedad: n,
+      ));
+      add(NovedadLoadRequested(
+        estado: _lastEstado,
+        categoria: _lastCategoria,
+        pdvId: _lastPdvId,
+      ));
+    }
+  }
+
+  Future<void> _onActualizar(
+      NovedadActualizarRequested event, Emitter<NovedadState> emit) async {
+    emit(const NovedadLoading());
+    final (n, err) = await _repo.actualizarNovedad(
+      novedadId: event.novedadId,
+      titulo: event.titulo,
+      descripcion: event.descripcion,
+      categoria: event.categoria,
+      prioridad: event.prioridad,
+      responsableSolucionId: event.responsableSolucionId,
+      responsableSeguimientoId: event.responsableSeguimientoId,
+      fechaSeguimiento: event.fechaSeguimiento,
+    );
+    if (err != null) {
+      emit(NovedadError(err.message));
+    } else {
+      emit(NovedadActionSuccess(
+        message: 'Novedad actualizada exitosamente.',
+        novedad: n,
+      ));
+      add(NovedadLoadRequested(
+        estado: _lastEstado,
+        categoria: _lastCategoria,
+        pdvId: _lastPdvId,
       ));
     }
   }

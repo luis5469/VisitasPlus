@@ -13,14 +13,12 @@ import '../../presentation/visitas/pages/pdv_detail_page.dart';
 import '../../presentation/visitas/pages/iniciar_visita_page.dart';
 import '../../presentation/visitas/pages/finalizar_visita_page.dart';
 import '../../presentation/visitas/pages/historial_page.dart';
+import '../../domain/entities/novedad_entity.dart';
 import '../../presentation/novedades/pages/novedades_list_page.dart';
 import '../../presentation/novedades/pages/crear_novedad_page.dart';
 import '../../presentation/novedades/pages/novedad_detalle_page.dart';
 import '../../presentation/novedades/pages/novedad_timeline_page.dart';
 import '../../presentation/novedades/pages/adjuntar_fotos_page.dart';
-import '../../presentation/novedades/bloc/novedad_bloc.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../core/di/injection.dart';
 
 /// Rutas públicas: no redirigen aunque el usuario no esté autenticado.
 const _publicRoutes = ['/splash', '/login', '/session-recovery', '/lockout'];
@@ -74,10 +72,7 @@ class AppRouter {
         GoRoute(
           path: '/home',
           name: 'home',
-          builder: (context, state) => BlocProvider(
-            create: (_) => getIt<NovedadBloc>(),
-            child: const MainNavigationPage(),
-          ),
+          builder: (context, state) => const MainNavigationPage(),
         ),
         GoRoute(
           path: '/pdv',
@@ -111,53 +106,40 @@ class AppRouter {
         GoRoute(
           path: '/novedades',
           name: 'novedades-list',
-          builder: (context, state) => BlocProvider(
-            create: (_) => getIt<NovedadBloc>(),
-            child: NovedadesListPage(
-              visitaId: state.uri.queryParameters['visitaId'],
-            ),
+          builder: (context, state) => NovedadesListPage(
+            visitaId: state.uri.queryParameters['visitaId'],
           ),
         ),
         GoRoute(
           path: '/novedades/crear',
           name: 'crear-novedad',
-          builder: (context, state) => BlocProvider(
-            create: (_) => getIt<NovedadBloc>(),
-            child: CrearNovedadPage(
-              visitaId:
-                  state.uri.queryParameters['visitaId'] ?? '',
-              pdvId: state.uri.queryParameters['pdvId'] ?? '',
-            ),
+          builder: (context, state) => CrearNovedadPage(
+            visitaId: state.uri.queryParameters['visitaId'] ?? '',
+            pdvId: state.uri.queryParameters['pdvId'] ?? '',
+            novedadEditar: state.extra is NovedadEntity
+                ? state.extra as NovedadEntity
+                : null,
           ),
         ),
         GoRoute(
           path: '/novedades/:id',
           name: 'novedad-detalle',
-          builder: (context, state) => BlocProvider(
-            create: (_) => getIt<NovedadBloc>(),
-            child: NovedadDetallePage(
-                novedadId: state.pathParameters['id']!),
-          ),
+          builder: (context, state) => NovedadDetallePage(
+              novedadId: state.pathParameters['id']!),
         ),
         GoRoute(
           path: '/novedades/:id/timeline',
           name: 'novedad-timeline',
-          builder: (context, state) => BlocProvider(
-            create: (_) => getIt<NovedadBloc>(),
-            child: NovedadTimelinePage(
-                novedadId: state.pathParameters['id']!),
-          ),
+          builder: (context, state) => NovedadTimelinePage(
+              novedadId: state.pathParameters['id']!),
         ),
         GoRoute(
           path: '/novedades/:id/fotos',
           name: 'novedad-fotos',
-          builder: (context, state) => BlocProvider(
-            create: (_) => getIt<NovedadBloc>(),
-            child: AdjuntarFotosPage(
-              novedadId: state.pathParameters['id']!,
-              usuarioNombre:
-                  state.uri.queryParameters['usuario'] ?? 'Usuario',
-            ),
+          builder: (context, state) => AdjuntarFotosPage(
+            novedadId: state.pathParameters['id']!,
+            usuarioNombre:
+                state.uri.queryParameters['usuario'] ?? 'Usuario',
           ),
         ),
       ],

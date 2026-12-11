@@ -27,6 +27,17 @@ abstract class NovedadRepository {
     required DateTime fechaSeguimiento,
   });
 
+  Future<(NovedadEntity?, Failure?)> actualizarNovedad({
+    required String novedadId,
+    required String titulo,
+    required String descripcion,
+    required String categoria,
+    required String prioridad,
+    required String responsableSolucionId,
+    required String responsableSeguimientoId,
+    required DateTime fechaSeguimiento,
+  });
+
   Future<(NovedadEntity?, Failure?)> cambiarEstado({
     required String novedadId,
     required String nuevoEstado,

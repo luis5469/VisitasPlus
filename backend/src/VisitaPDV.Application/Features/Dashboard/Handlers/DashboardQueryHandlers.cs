@@ -11,7 +11,7 @@ public sealed class GetDashboardResumenQueryHandler(
     ICurrentUserService currentUser)
     : IRequestHandler<GetDashboardResumenQuery, DashboardResumenDto>
 {
-    private static readonly TimeSpan CacheExpiry = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CacheExpiry = TimeSpan.FromSeconds(15);
 
     public async Task<DashboardResumenDto> Handle(
         GetDashboardResumenQuery request, CancellationToken cancellationToken)

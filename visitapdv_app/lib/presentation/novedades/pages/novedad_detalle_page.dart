@@ -7,39 +7,76 @@ import '../../../domain/entities/novedad_entity.dart';
 import '../bloc/novedad_bloc.dart';
 import '../widgets/estado_badge.dart';
 
-class NovedadDetallePage extends StatelessWidget {
+class NovedadDetallePage extends StatefulWidget {
   final String novedadId;
   const NovedadDetallePage({super.key, required this.novedadId});
 
   @override
-  Widget build(BuildContext context) {
-    context.read<NovedadBloc>().add(NovedadDetailRequested(novedadId));
+  State<NovedadDetallePage> createState() => _NovedadDetallePageState();
+}
 
+class _NovedadDetallePageState extends State<NovedadDetallePage> {
+  NovedadEntity? _novedadActual;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDetail();
+  }
+
+  void _loadDetail() {
+    context.read<NovedadBloc>().add(NovedadDetailRequested(widget.novedadId));
+  }
+
+  bool _puedeEditar(NovedadEntity n) {
+    final e = n.estado.toLowerCase();
+    return e != 'cerrada' && e != 'cancelada';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Detalle Novedad'),
         actions: [
+          if (_novedadActual != null && _puedeEditar(_novedadActual!))
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Editar novedad',
+              onPressed: () async {
+                final n = _novedadActual!;
+                await context.push(
+                  '/novedades/crear?visitaId=${n.visitaId}&pdvId=${n.pdvId}',
+                  extra: n,
+                );
+                if (mounted) _loadDetail();
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.timeline),
             tooltip: 'Timeline',
             onPressed: () =>
-                context.push('/novedades/$novedadId/timeline'),
+                context.push('/novedades/${widget.novedadId}/timeline'),
           ),
           IconButton(
             icon: const Icon(Icons.photo_camera),
             tooltip: 'Fotos',
             onPressed: () =>
-                context.push('/novedades/$novedadId/fotos'),
+                context.push('/novedades/${widget.novedadId}/fotos'),
           ),
         ],
       ),
       body: BlocConsumer<NovedadBloc, NovedadState>(
         listener: (context, state) {
+          if (state is NovedadDetailLoaded) {
+            if (_novedadActual != state.novedad) {
+              setState(() => _novedadActual = state.novedad);
+            }
+          }
           if (state is NovedadActionSuccess) {
             ScaffoldMessenger.of(context)
                 .showSnackBar(SnackBar(content: Text(state.message)));
-            context.read<NovedadBloc>().add(
-                NovedadDetailRequested(novedadId));
+            _loadDetail();
           }
           if (state is NovedadError) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -50,16 +87,17 @@ class NovedadDetallePage extends StatelessWidget {
           }
         },
         builder: (context, state) {
-          if (state is NovedadLoading) {
+          if (state is NovedadLoading && _novedadActual == null) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (state is NovedadError) {
+          if (state is NovedadError && _novedadActual == null) {
             return Center(child: Text(state.message));
           }
-          if (state is NovedadDetailLoaded) {
-            return _Body(novedad: state.novedad, novedadId: novedadId);
+          final novedad = state is NovedadDetailLoaded ? state.novedad : _novedadActual;
+          if (novedad != null) {
+            return _Body(novedad: novedad, novedadId: widget.novedadId);
           }
-          return const SizedBox.shrink();
+          return const Center(child: CircularProgressIndicator());
         },
       ),
     );
